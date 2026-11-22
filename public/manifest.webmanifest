@@ -1,0 +1,12 @@
+{
+  "name": "Shustho Healthcare Bangladesh",
+  "short_name": "Shustho",
+  "description": "Healthcare that comes closer.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f1f4ec",
+  "theme_color": "#0e4a3c",
+  "icons": [
+    { "src": "/assets/shustho-mark.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
