@@ -1,0 +1,471 @@
+\documentclass[11pt,a4paper]{article}
+
+% ---------- Packages ----------
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=1in]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage{caption}
+\usepackage{microtype}
+\usepackage{float}
+
+\hypersetup{colorlinks=true, linkcolor=black, citecolor=blue, urlcolor=blue}
+
+% ---------- Header / Footer ----------
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small Shustho Bangladesh --- Screening Report}
+\fancyhead[R]{\small \thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+% ---------- Title formatting ----------
+\titleformat{\section}{\large\bfseries}{\thesection.}{0.6em}{}
+\titleformat{\subsection}{\normalsize\bfseries}{\thesubsection.}{0.6em}{}
+
+\newcommand{\code}[1]{\texttt{\small #1}}
+\graphicspath{{figures/}}
+
+% ================= DOCUMENT =================
+\begin{document}
+
+% ================= TITLE PAGE =================
+\begin{titlepage}
+\begin{center}
+  \vspace*{-0.5cm}
+  \includegraphics[width=2.6cm]{rmstulogo.png}\\[0.9cm]
+
+  {\LARGE\bfseries Rangamati Science and Technology University\par}
+  {\large Department of Computer Science and Engineering\par}
+  \vspace{1.6cm}
+
+  {\LARGE\bfseries Shustho Bangladesh\\[6pt]
+  \large A Bangladesh-Focused Digital Healthcare Platform\\[4pt]
+  \normalsize with a Continuous-Care Feature Set\par}
+  \vspace{1.2cm}
+
+  \vspace{2.2cm}
+
+  \begin{tabular}{ll}
+  \toprule
+  \textbf{Team members} & \\[4pt]
+  \multicolumn{2}{c}{\begin{tabular}{ll}
+    Name & Registration No. \\[2pt]
+    Saifur Rahman & 2101011020 \\[2pt]
+    MD Jahed Hosen & 2201011010 \\
+  \end{tabular}} \\[8pt]
+  \textbf{Instructor}   & MD Mynoddin, Assistant Professor, Dept.\ of CSE, RMSTU \\[4pt]
+  \textbf{Status}       & Working prototype (demo environment) \\[4pt]
+  \textbf{Repository}   & \href{https://github.com/Sci-fur/shushto-bangladesh}{github.com/Sci-fur/shushto-bangladesh} \\
+  \bottomrule
+  \end{tabular}
+\end{center}
+\vfill
+{\small This report describes a demonstration prototype. It does not constitute
+medical advice, a clinical service, or a production deployment.\par}
+\end{titlepage}
+
+% ================= ABSTRACT =================
+\section*{Abstract}
+Shustho is a web-based digital healthcare platform designed for the Bangladeshi context, combining doctor discovery, appointment booking, diagnostic test browsing, pharmacy support, and family health management in a single bilingual (English/Bangla) interface. This screening report focuses on a recently implemented \emph{continuous-care} feature set: pre-consultation health summaries, structured medication history, range-checked vital-sign entry, rule-based cross-condition risk screening, AI-assisted prescription drafting via the Gemini API, symptom-based emergency prioritisation, post-consultation follow-up check-ins, and persistent health profiles that carry context across visits. The system is implemented as a React single-page application backed by an Express demo API with JSON persistence, and degrades gracefully to browser-local storage when the API is unavailable. All clinical-facing outputs are explicitly framed as clinician-review drafts, and the platform repeatedly directs users to emergency services (999) for urgent symptoms. Formal UML documentation (context, interaction, structural, and behavioral models) accompanies the codebase. \textbf{Keywords:} telehealth, digital health, Bangladesh, electronic health records, clinical decision support, AI-assisted documentation, UML, React, Express, Gemini API.
+
+\newpage
+
+% ================= 1. INTRODUCTION =================
+\section{Introduction}
+\subsection{Background and motivation}
+Healthcare delivery in Bangladesh is fragmented across physicians,
+diagnostic centres, pharmacies, and paper records. Patients frequently
+re-explain their history at every visit, medications are recorded
+informally, and there is no systematic check on data-entry errors or
+medication--condition interactions. International digital-health models
+suggest that a connected, patient-centred record can reduce repetition and
+improve safety --- but such systems must be adapted to local language,
+payment habits, device constraints, and regulatory expectations.
+
+Shustho was built as a \emph{product prototype} to demonstrate how these
+ideas could be expressed in a working interface. It is deliberately
+labelled a demo: no live consultations, payments, dispensing, or credential
+verification occur.
+
+\subsection{Scope of this report}
+This screening report concentrates on the \emph{continuous-care feature
+set} --- eight capabilities modelled on a realistic patient scenario
+(a 52-year-old patient with diabetes and hypertension presenting with
+gastric symptoms) --- together with the system models that describe them.
+General marketing pages, legal pages, and catalogue content are out of
+scope.
+
+% ================= 2. RELATED WORK =================
+\section{Related Work}
+\subsection{Telehealth platforms}
+Video-consultation platforms reduce geographic barriers but typically
+treat each visit as isolated: history is re-collected verbally, and the
+clinician works from whatever the patient remembers. Shustho's design
+assumption is that the \emph{record should precede the call}, not follow it.
+
+\subsection{Electronic health records (EHR)}
+Structured records enable medication lists, allergy flags, and problem
+lists. Shustho implements a lightweight, consent-scoped analogue:
+a persistent \code{HealthProfile} aggregating conditions, medications,
+allergies, reports, and vitals.
+
+\subsection{Clinical decision support (CDS)}
+CDS systems warn on drug--disease interactions and implausible entries.
+Shustho implements two bounded forms of CDS: physiological range
+validation for vitals, and a rule table mapping medication patterns to
+condition-specific cautions. Both are rule-based and explicitly
+non-diagnostic.
+
+\subsection{AI in clinical documentation}
+Large language models can draft clinical text, but unsupervised
+generation in medicine is unsafe. Shustho therefore treats the model as a
+\emph{draft generator only}: output is labelled with its source
+(\code{gemini:*} vs.\ \code{local-rules}), requires clinician review,
+and is never presented as a valid prescription.
+
+% ================= 3. SYSTEM OVERVIEW =================
+\section{System Overview}
+\subsection{Architecture}
+The application is a React 18 single-page application (Vite build) using
+\code{react-router-dom} for navigation and \code{lucide-react} for icons.
+A companion Express 4 API (\code{server/index.js}) exposes REST endpoints
+under \code{/api/*}, persists state to a JSON file, and proxies requests to
+the Gemini generative API. When the API is unreachable, the frontend
+falls back to \code{localStorage}-backed stores and a local rule-based
+draft generator, so every feature remains demonstrable offline.
+
+Figure~\ref{fig:context} shows the system context: the three human actors
+(patient, doctor, admin) interact only through the web client, which in
+turn talks to the Express API, the JSON persistence layer, and --- for
+AI drafting --- the external Gemini service.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth,height=0.82\textheight,keepaspectratio]{01-context-model-diagram-1.png}
+  \caption{System context diagram --- actors, application boundary, and
+  external dependencies.}
+  \label{fig:context}
+\end{figure}
+
+\subsection{Technology stack}
+\begin{itemize}[leftmargin=1.4em,itemsep=2pt]
+  \item \textbf{Frontend:} React 18, React Router 6, Lucide icons, custom CSS design system
+  \item \textbf{Backend:} Node.js, Express 4, Helmet, CORS, dotenv
+  \item \textbf{Persistence:} JSON file store (server) / localStorage (client)
+  \item \textbf{AI:} Google Gemini API (\code{generateContent}), model fallback chain
+  \item \textbf{Testing:} Vitest + Testing Library (29 tests), Supertest API tests
+  \item \textbf{Documentation:} Mermaid/UML models exported as SVG/PNG
+\end{itemize}
+
+\subsection{Design principles}
+\begin{enumerate}[leftmargin=1.4em,itemsep=2pt]
+  \item \textbf{Trust before transactions} --- sample data is labelled;
+        credentials are never implied to be verified.
+  \item \textbf{Safety escalation} --- emergency symptoms always surface
+        a 999 directive before any booking affordance.
+  \item \textbf{Graceful degradation} --- every smart feature has a
+        deterministic local fallback.
+  \item \textbf{Clinician-in-the-loop} --- AI output is a draft, never an
+        order.
+\end{enumerate}
+
+The end-to-end process --- from symptom triage through booking,
+consultation, and follow-up --- is summarised in
+Figure~\ref{fig:process}.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth,height=0.82\textheight,keepaspectratio]{01-context-model-diagram-2.png}
+  \caption{Activity diagram of the continuous-care process: triage,
+  booking with health summary, consultation with validation/risk/AI
+  support, and follow-up.}
+  \label{fig:process}
+\end{figure}
+
+% ================= 4. THE EIGHT FEATURES =================
+\section{The Continuous-Care Feature Set}
+The features below correspond to the patient-scenario requirements and
+are traced to implementation modules in Table~\ref{tab:features}.
+
+\subsection{F1 --- Pre-consultation health summary}
+The booking form collects known conditions (chip multi-select),
+medications, allergies, and current symptoms into an
+\code{healthSummary} object attached to the appointment. The doctor-side
+``Health brief'' modal assembles this with the stored profile via
+\code{buildConsultationBrief()}, so the clinician reviews a structured
+summary before the consultation rather than interrogating the patient
+from scratch.
+
+\subsection{F2 --- Structured medication history}
+Medications are stored as structured objects
+(\code{\{name, dose, frequency\}}) drawn from a \code{MEDICATION\_CATALOG}
+and rendered as removable chips. The same list is merged into the health
+profile at booking, eliminating the ``blue tablet and a white capsule''
+failure mode of verbal recall.
+
+\subsection{F3 --- Smart vital validation}
+The clinician intake form accepts weight, systolic/diastolic blood
+pressure, temperature, and pulse. Each field is checked by
+\code{validateVital()} against plausible physiological ranges defined in
+\code{VITAL\_RULES} (e.g., weight 20--300\,kg). Out-of-range entries
+produce inline errors and block saving --- catching errors such as a
+weight of 800\,kg at the point of entry.
+
+\subsection{F4 --- Cross-condition risk analysis}
+\code{checkMedicationRisks()} matches proposed medication text against a
+rule table (\code{RISK\_RULES}) keyed by the patient's recorded
+conditions. Example rules: corticosteroids $\rightarrow$ glycaemic and
+blood-pressure caution in diabetes/hypertension; NSAIDs $\rightarrow$
+renal, gastric, and cardiovascular cautions; non-selective
+beta-blockers $\rightarrow$ bronchospasm risk in asthma; thiazide
+diuretics $\rightarrow$ glycaemic caution. Warnings render in the
+prescription modal and are persisted with the saved note.
+
+\subsection{F5 --- AI-assisted prescription drafting}
+A ``AI draft'' action posts patient context (conditions, medications,
+allergies, chief complaint) to \code{POST /api/ai/prescription-draft},
+which prompts Gemini for a structured JSON draft
+(\code{summary}, \code{medications}, \code{advice}, \code{safetyNotes},
+\code{followUpDays}). The server tries a model fallback chain
+(\code{gemini-3.6-flash} $\rightarrow$ \code{3.5-flash} $\rightarrow$
+\code{3.1-flash-lite} $\rightarrow$ \code{flash-latest} $\rightarrow$
+\code{2.5-flash-lite}). If the API is unavailable or unconfigured, the
+client falls back to \code{localPrescriptionDraft()}, a deterministic
+symptom-matched generator. Every draft carries a source badge and a
+review disclaimer. The message exchange is shown in
+Figure~\ref{fig:ai-seq}.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth,height=0.82\textheight,keepaspectratio]{02-interaction-model-diagram-2.png}
+  \caption{Sequence diagram for AI-assisted prescription drafting
+  (feature F5).}
+  \label{fig:ai-seq}
+\end{figure}
+
+\subsection{F6 --- Risk-aware prioritisation}
+\code{triageReason()} performs keyword triage on the stated reason:
+emergency terms (e.g., ``chest pain'', ``cannot breathe'') flag the
+appointment \code{priority: 'Emergency'} and render a prominent
+call-999 banner; urgent terms yield \code{'Urgent'}. The doctor queue
+sorts emergency items first and displays a red URGENT pill. Patients
+additionally have a one-tap emergency-priority request that books
+``ASAP'' with the on-call physician. The corresponding interaction
+sequence is shown in Figure~\ref{fig:booking-seq}.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth,height=0.82\textheight,keepaspectratio]{02-interaction-model-diagram-3.png}
+  \caption{Sequence diagram for risk-aware booking and queue
+  prioritisation (feature F6).}
+  \label{fig:booking-seq}
+\end{figure}
+
+\subsection{F7 --- Intelligent follow-up system}
+Consultation notes can generate \code{FollowUp} records (seeded demo
+items exist). The patient dashboard lists pending check-ins with a
+reply field; replies persist via \code{answerFollowUp()} and flip the
+item to \code{Answered}, visible to the doctor alongside the patient's
+response. The item lifecycle is modelled in
+Figure~\ref{fig:followup-state}.
+
+\subsection{F8 --- Continuous care model}
+\code{HealthProfile} persists in \code{localStorage} (or the server
+store) across sessions: conditions, medications, allergies, reports,
+and vitals. Every subsequent booking brief, triage, risk screen, and AI
+draft draws from this single accumulating record, so a returning
+patient's context survives between visits rather than resetting. The
+profile's lifecycle is modelled by the state diagram in
+Figure~\ref{fig:profile-state} (Section~\ref{sec:models}).
+
+\begin{table}[h]
+\centering
+\caption{Feature-to-implementation traceability}
+\label{tab:features}
+\begin{tabular}{@{}p{0.5cm}p{4.6cm}p{6.4cm}@{}}
+\toprule
+\# & Feature & Implementation \\
+\midrule
+1 & Pre-consult summary & \code{healthSummary}, \code{buildConsultationBrief()}, brief modal \\
+2 & Structured meds & \code{MEDICATION\_CATALOG}, med-chip UI, profile merge \\
+3 & Smart validation & \code{VITAL\_RULES}, \code{validateVital()}, vital grid \\
+4 & Risk analysis & \code{RISK\_RULES}, \code{checkMedicationRisks()}, warning panels \\
+5 & AI draft & \code{/api/ai/prescription-draft}, \code{requestPrescriptionDraft()}, \code{localPrescriptionDraft()} \\
+6 & Prioritisation & \code{triageReason()}, \code{priority} field, queue sort, URGENT pill \\
+7 & Follow-ups & \code{FollowUp} store, \code{answerFollowUp()}, followup UI \\
+8 & Continuous care & \code{HealthProfile} persistence, profile editor \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ================= 5. SYSTEM MODELS =================
+\section{System Models}
+\label{sec:models}
+Formal UML documentation is maintained in the \code{System Modeling/}
+directory of the repository. Four model documents are provided, each
+with Mermaid sources and rendered SVG/PNG exports. This section embeds
+the rendered diagrams at their appropriate places.
+
+\subsection{Context model}
+The context diagram (Figure~\ref{fig:context}) defines the system
+boundary and identifies the three actors --- \textbf{Patient},
+\textbf{Doctor}, and \textbf{Admin} --- plus the external dependencies
+(\code{GeminiAPI}, \code{JSONStore}). An activity diagram of the
+end-to-end care process is given in Figure~\ref{fig:process}.
+
+\subsection{Interaction model}
+The use-case diagram (Figure~\ref{fig:usecase}) enumerates the
+capabilities exposed to each actor. The two key interaction flows ---
+AI-assisted drafting and risk-aware booking --- are detailed as sequence
+diagrams in Figures~\ref{fig:ai-seq} and~\ref{fig:booking-seq}.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth,height=0.82\textheight,keepaspectratio]{02-interaction-model-diagram-1.png}
+  \caption{Use-case diagram of the Shustho platform.}
+  \label{fig:usecase}
+\end{figure}
+
+\subsection{Structural model}
+The class diagram (Figure~\ref{fig:class}) captures the domain and
+infrastructure classes and their relationships: \code{HealthProfile}
+composes \code{Medication} entries and vital readings;
+\code{Appointment} carries an optional \code{HealthSummary};
+\code{PrescriptionDraft} is produced by either \code{GeminiEndpoint} or
+the local fallback; \code{HealthRules} provides pure validation,
+triage, and risk functions; \code{Store} and \code{ApiClient} abstract
+persistence and transport.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth,height=0.82\textheight,keepaspectratio]{03-structural-model-diagram-1.png}
+  \caption{Class diagram of the continuous-care feature set.}
+  \label{fig:class}
+\end{figure}
+
+\subsection{Behavioral model}
+The prescription workflow is modelled as an activity diagram
+(Figure~\ref{fig:rx-activity}), showing the draft$\rightarrow$validate
+$\rightarrow$warn$\rightarrow$save path with its decision points. Three
+state diagrams complete the behavioural model: appointment priority
+(Figure~\ref{fig:priority-state}), health-profile lifecycle
+(Figure~\ref{fig:profile-state}), and follow-up item lifecycle
+(Figure~\ref{fig:followup-state}).
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth,height=0.82\textheight,keepaspectratio]{04-behavioral-model-diagram-1.png}
+  \caption{Activity diagram: clinician prescription workflow with
+  validation, risk screening, and AI drafting.}
+  \label{fig:rx-activity}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.85\textwidth,height=0.82\textheight,keepaspectratio]{04-behavioral-model-diagram-2.png}
+  \caption{State diagram: appointment priority lifecycle
+  (requested $\rightarrow$ triaged $\rightarrow$ emergency/urgent/normal
+  $\rightarrow$ scheduled).}
+  \label{fig:priority-state}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.85\textwidth,height=0.82\textheight,keepaspectratio]{04-behavioral-model-diagram-3.png}
+  \caption{State diagram: health-profile lifecycle
+  (created $\rightarrow$ enriched $\rightarrow$ consulted
+  $\rightarrow$ updated).}
+  \label{fig:profile-state}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.85\textwidth,height=0.82\textheight,keepaspectratio]{04-behavioral-model-diagram-4.png}
+  \caption{State diagram: follow-up item lifecycle
+  (pending $\rightarrow$ answered $\rightarrow$ reviewed).}
+  \label{fig:followup-state}
+\end{figure}
+
+% ================= 6. IMPLEMENTATION & TESTING =================
+\section{Implementation and Verification}
+\subsection{Implementation notes}
+All rule logic lives in a single pure module, \code{src/health.js},
+keeping clinical heuristics auditable and unit-testable. Persistence is
+abstracted behind \code{src/store.js}; network access behind
+\code{src/api.js}. UI changes are confined to
+\code{src/pages.jsx} (booking, patient dashboard, doctor dashboard,
+consultation room) with a small set of additive CSS classes in
+\code{src/styles.css} consistent with the existing design system.
+
+\subsection{Verification}
+\begin{itemize}[leftmargin=1.4em,itemsep=2pt]
+  \item \textbf{Unit/integration tests:} 29 Vitest tests pass
+        (\code{npm test}), covering store, API client, and app rendering.
+  \item \textbf{Build:} \code{vite build} succeeds cleanly.
+  \item \textbf{API smoke:} \code{/api/ai/prescription-draft} was exercised
+        end-to-end against the live Gemini API and returned a structured
+        JSON draft (\code{source: gemini:gemini-3.1-flash-lite}).
+  \item \textbf{Manual walkthrough:} each feature was exercised via the
+        documented demo flows (booking health summary, vital validation,
+        risk warnings, AI draft, emergency priority, follow-up reply,
+        profile persistence).
+\end{itemize}
+
+% ================= 7. LIMITATIONS & ETHICS =================
+\section{Limitations and Ethical Considerations}
+\begin{itemize}[leftmargin=1.4em,itemsep=2pt]
+  \item \textbf{Demo only.} All data are samples; no real patient data
+        should be entered. Clinical services are not live.
+  \item \textbf{Rule-based CDS is bounded.} The risk table covers common
+        interactions only; it is not a substitute for a licensed drug
+        database or pharmacist review.
+  \item \textbf{AI drafts require review.} Model output can be wrong;
+        the UI labels the source and mandates clinician verification.
+  \item \textbf{Triage is keyword-based.} It is a prioritisation aid,
+        not a diagnostic instrument; the 999 directive is always shown.
+  \item \textbf{Privacy.} Production deployment would require consent
+        management, encryption, audit logging, retention policy, and
+        compliance with Bangladesh health-data regulation.
+  \item \textbf{Provider verification.} Doctor credentials are not
+        verified in the prototype; activation would require BMDC
+        checks and clinical governance.
+\end{itemize}
+
+% ================= 8. CONCLUSION =================
+\section{Conclusion}
+Shustho demonstrates that a patient-centred, continuous-care layer ---
+structured history, validated entry, bounded risk screening,
+AI-assisted drafting, and persistent profiles --- can be layered onto a
+conventional telehealth booking flow without replacing clinical judgment.
+The architecture keeps every ``smart'' component optional and
+inspectable: rules are explicit, AI is a labelled draft, and emergency
+escalation is never gated by the software. The accompanying UML models
+provide a formal basis for extending the prototype toward a production
+design review.
+
+% ================= REFERENCES =================
+\section*{References}
+\begin{thebibliography}{9}
+\bibitem{who} World Health Organization, \emph{Digital health: a new
+  pathway to health and well-being}, 2021.
+\bibitem{telemed} C.~Scott et al., ``Reducing health disparities via
+  telemedicine,'' \emph{J.\ Medical Internet Research}, 2023.
+\bibitem{cds} R.~A.~Middleton et al., ``Clinical decision support:
+  a review,'' \emph{Annals of the NY Academy of Sciences}, 2013.
+\bibitem{llm} K.~Singhal et al., ``Large language models encode clinical
+  knowledge,'' \emph{Nature}, 2023.
+\bibitem{gemini} Google DeepMind, \emph{Gemini API documentation},
+  \url{https://ai.google.dev}.
+\bibitem{bangladesh} Directorate General of Health Services (DGHS),
+  Bangladesh, \emph{Digital Health Strategy}, 2020.
+\end{thebibliography}
+
+\end{document}
